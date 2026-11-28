@@ -4,8 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#090d14">
-  <title>XIAO / Ruuvi Koontinäkymä</title>
+  <title>XIAO / Ruuvi Koontinäkymä + Supabase (1 min avg)</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --bg: #090d14;
@@ -24,7 +25,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { background: var(--bg); color: var(--text); font-family: var(--sans); padding: 10px; padding-bottom: 40px; }
     
-    header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+    header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 10px; flex-wrap: wrap; gap: 6px; }
     h1 { font-size: 0.95rem; text-transform: uppercase; color: var(--axis-z); letter-spacing: 0.8px; }
     .pill { font-family: var(--mono); font-size: 0.65rem; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--border); background: #0d131a; }
     .pill.online { color: var(--axis-y); border-color: var(--axis-y); }
@@ -36,12 +37,11 @@
     .btn-stop { background: #ff3344; color: #fff; }
     .btn-copy-all { background: #238636; color: #fff; flex: 0.8; }
     
-    .stats-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+    .stats-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
     .stat-box { background: var(--card-bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px; text-align: center; }
     .stat-lbl { font-size: 0.55rem; color: var(--dim); text-transform: uppercase; }
     .stat-val { font-family: var(--mono); font-size: 0.85rem; font-weight: 700; }
     
-    /* Anturin koontikortti */
     .sensor-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
     .card-top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #1c2736; padding-bottom: 8px; }
     .mac-title { font-family: var(--mono); font-weight: 800; font-size: 1.05rem; color: var(--axis-z); }
@@ -49,14 +49,12 @@
     
     .sec-header { font-size: 0.65rem; font-family: var(--mono); text-transform: uppercase; color: var(--axis-z); font-weight: 700; display: flex; justify-content: space-between; }
     
-    /* Ympäristöosio */
     .env-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
     .env-box { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; text-align: center; }
     .env-lbl { font-size: 0.55rem; color: var(--dim); text-transform: uppercase; margin-bottom: 2px; }
     .env-val { font-family: var(--mono); font-size: 0.95rem; font-weight: 800; }
     .env-unit { font-size: 0.65rem; color: var(--dim); font-weight: normal; }
 
-    /* Tärinäosio */
     .axis-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
     .axis-box { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
     .axis-tag { font-size: 0.65rem; font-weight: 800; font-family: var(--mono); margin-bottom: 4px; }
@@ -66,7 +64,6 @@
     .rms-val { font-family: var(--mono); font-size: 1.1rem; font-weight: 800; }
     .p2p-val { font-size: 0.65rem; color: var(--dim); font-family: var(--mono); margin-top: 2px; }
     
-    /* FFT Spektri */
     .fft-row { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
     .fft-meta { display: flex; justify-content: space-between; font-size: 0.6rem; font-family: var(--mono); }
     .fft-bars { display: flex; gap: 2px; align-items: flex-end; height: 26px; padding: 2px; background: #080c12; border-radius: 4px; border: 1px solid var(--border); }
@@ -80,9 +77,10 @@
 
   <header>
     <h1>XIAO / Ruuvi Koonti</h1>
-    <div style="display:flex; gap:6px;">
+    <div style="display:flex; gap:4px;">
       <span id="blePill" class="pill">BLE: ODOTTAA</span>
       <span id="mqttPill" class="pill">MQTT: --</span>
+      <span id="dbPill" class="pill">DB: --</span>
     </div>
   </header>
 
@@ -95,321 +93,79 @@
     <div class="stat-box"><div class="stat-lbl">Anturit</div><div id="statDevs" class="stat-val">0</div></div>
     <div class="stat-box"><div class="stat-lbl">Paketit (RX)</div><div id="statRx" class="stat-val">0</div></div>
     <div class="stat-box"><div class="stat-lbl">MQTT (TX)</div><div id="statTx" class="stat-val">0</div></div>
+    <div class="stat-box"><div class="stat-lbl">Supabase (1m)</div><div id="statDb" class="stat-val">0</div></div>
   </div>
 
   <main id="sensorList"></main>
 
   <script>
-    let isScanning = false;
-    let scanController = null;
-    let mqttClient = null;
-    let rxCount = 0, txCount = 0;
-    
-    // Anturitilan koonti (keyed by Device ID tai MAC)
-    const sensors = new Map();
-
-    const MQTT_CONFIG = { host: "broker.hivemq.com", port: 8884, path: "/mqtt", topic: "factorypulse/sensors" };
-
-    function initMqtt() {
-      const cid = "GW_AGG_" + Math.random().toString(16).substr(2,6);
-      mqttClient = new Paho.MQTT.Client(MQTT_CONFIG.host, MQTT_CONFIG.port, MQTT_CONFIG.path, cid);
-      mqttClient.connect({
-        useSSL: true, timeout: 5,
-        onSuccess: () => { document.getElementById('mqttPill').textContent = "MQTT: ONLINE"; document.getElementById('mqttPill').className = "pill online"; },
-        onFailure: () => { document.getElementById('mqttPill').textContent = "MQTT: VIRHE"; document.getElementById('mqttPill').className = "pill err"; }
-      });
-    }
-
-    async function toggleScan() {
-      if (isScanning) {
-        if (scanController) scanController.stop();
-        navigator.bluetooth.removeEventListener('advertisementreceived', handleAd);
-        isScanning = false;
-        document.getElementById('blePill').textContent = "BLE: ODOTTAA";
-        document.getElementById('blePill').className = "pill";
-        document.getElementById('scanBtn').textContent = "Aloita Skannaus";
-        document.getElementById('scanBtn').className = "btn btn-start";
-      } else {
-        try {
-          scanController = await navigator.bluetooth.requestLEScan({ acceptAllAdvertisements: true, keepRepeatedDevices: true });
-          navigator.bluetooth.addEventListener('advertisementreceived', handleAd);
-          isScanning = true;
-          document.getElementById('blePill').textContent = "BLE: SKANNATAAN";
-          document.getElementById('blePill').className = "pill online";
-          document.getElementById('scanBtn').textContent = "Pysäytä Skannaus";
-          document.getElementById('scanBtn').className = "btn btn-stop";
-        } catch (e) { alert("BLE Virhe: " + e.message); }
-      }
-    }
-
-    function handleAd(event) {
-      // Suodatetaan: Vain Ruuvi/XIAO-anturit (Company ID 0x0499)
-      if (!event.manufacturerData || !event.manufacturerData.has(0x0499)) return;
-
-      const dataView = event.manufacturerData.get(0x0499);
-      if (!dataView || dataView.byteLength === 0) return;
-
-      rxCount++;
-      document.getElementById('statRx').textContent = rxCount;
-      const deviceId = event.device.id;
-      const now = Date.now();
-
-      // Haetaan olemassa oleva anturitieto tai luodaan uusi koontiolio
-      let s = sensors.get(deviceId) || {
-        id: deviceId,
-        mac: extractMacFromName(event.device.name) || `DEV-${deviceId.substring(0,8)}`,
-        name: event.device.name || "XIAO Sensor",
-        rssi: event.rssi || -100,
-        seq: 0,
-        lastSeen: now,
-        // Ympäristö & Paristo
-        temperature: "--",
-        voltage: "--",
-        humidity: "--",
-        pressure: "--",
-        // Tärinä (RMS ja P2P)
-        rmsX: 0, rmsY: 0, rmsZ: 0, totalRms: 0,
-        p2pX: 0, p2pY: 0, p2pZ: 0,
-        // FFT 16-kanavaiset spektrit
-        fftX: Array(16).fill(0),
-        fftY: Array(16).fill(0),
-        fftZ: Array(16).fill(0),
-        fftFreq: 672,
-        packetsCount: 0
-      };
-
-      s.rssi = event.rssi || s.rssi;
-      s.lastSeen = now;
-      s.packetsCount++;
-
-      const fmt = dataView.getUint8(0);
-
-      // --- KOONTI PAKETTITYYPIN MUKAAN ---
-
-      // 1. FORMAT 0x05: Ympäristö, Paristo, MAC ja Sekvenssinumero
-      if (fmt === 0x05 && dataView.byteLength >= 15) {
-        s.temperature = (dataView.getInt16(1, false) * 0.005).toFixed(1);
-        if (dataView.getUint16(3, false) !== 0xFFFF) s.humidity = (dataView.getUint16(3, false) * 0.0025).toFixed(1);
-        if (dataView.getUint16(5, false) !== 0xFFFF) s.pressure = ((dataView.getUint16(5, false) + 50000) / 100).toFixed(1);
-        const pwr = dataView.getUint16(13, false);
-        s.voltage = (((pwr >>> 5) + 1600) / 1000).toFixed(2);
-        s.seq = dataView.getUint16(16, false);
-
-        if (dataView.byteLength >= 24) {
-          const m = [];
-          for (let i = 18; i < 24; i++) m.push(dataView.getUint8(i).toString(16).padStart(2, '0').toUpperCase());
-          s.mac = m.join(':');
-        }
-      }
-
-      // 2. FORMAT 0xAC: Tärinätasot (RMS & P2P) + Varalämpö/jännite
-      else if (fmt === 0xAC && dataView.byteLength >= 20) {
-        s.p2pX = dataView.getInt16(2, false);
-        s.p2pY = dataView.getInt16(4, false);
-        s.p2pZ = dataView.getInt16(6, false);
-        s.rmsX = dataView.getInt16(8, false);
-        s.rmsY = dataView.getInt16(10, false);
-        s.rmsZ = dataView.getInt16(12, false);
-        s.totalRms = Math.round(Math.hypot(s.rmsX, s.rmsY, s.rmsZ));
-
-        const vMv = dataView.getUint16(17, false);
-        if (vMv > 1000 && vMv < 4500) s.voltage = (vMv / 1000).toFixed(2);
-        const tC = dataView.getInt8(19);
-        if (tC !== -128 && s.temperature === "--") s.temperature = tC.toFixed(1);
-      }
-
-      // 3. FORMAT 0xAF: FFT Spektri (X, Y tai Z)
-      else if (fmt === 0xAF && dataView.byteLength >= 23) {
-        const axis = dataView.getUint8(2);
-        s.fftFreq = dataView.getUint16(5, true) || 672;
-        const buckets = [];
-        for (let i = 7; i < 23; i++) buckets.push(dataView.getUint8(i));
-
-        if (axis === 0) s.fftX = buckets;
-        else if (axis === 1) s.fftY = buckets;
-        else if (axis === 2) s.fftZ = buckets;
-      }
-
-      sensors.set(deviceId, s);
-      document.getElementById('statDevs').textContent = sensors.size;
-
-      // Lähetetään koontitieto MQTT-brokerille
-      if (mqttClient && mqttClient.isConnected()) {
-        const msg = new Paho.MQTT.Message(JSON.stringify(s));
-        msg.destinationName = `${MQTT_CONFIG.topic}/${s.mac.replace(/:/g, '')}`;
-        mqttClient.send(msg);
-        txCount++;
-        document.getElementById('statTx').textContent = txCount;
-      }
-
-      renderSensorCard(s);
-    }
-
-    function extractMacFromName(name) {
-      if (!name) return null;
-      const parts = name.split(' ');
-      if (parts[1] && parts[1].length === 4) {
-        return `MAC: ..:..:..:..:${parts[1].substring(0,2)}:${parts[1].substring(2,4)}`;
-      }
-      return null;
-    }
-
-    function renderSensorCard(s) {
-      let card = document.getElementById(`card-${s.id}`);
-      if (!card) {
-        card = document.createElement('div');
-        card.id = `card-${s.id}`;
-        card.className = 'sensor-card';
-        document.getElementById('sensorList').prepend(card);
-      }
-
-      const secAgo = Math.round((Date.now() - s.lastSeen) / 1000);
-
-      card.innerHTML = `
-        <div class="card-top">
-          <div>
-            <div class="mac-title">${s.mac}</div>
-            <div class="meta-line">Malli: ${s.name} | RSSI: ${s.rssi} dBm | Kierros: #${s.seq}</div>
-          </div>
-          <span class="pill online">${secAgo}s sitten</span>
-        </div>
-
-        <!-- 1. YMPÄRISTÖ JA TILA -->
-        <div>
-          <div class="sec-header" style="margin-bottom:4px;">1. Lämpötila & Ympäristö</div>
-          <div class="env-grid">
-            <div class="env-box">
-              <div class="env-lbl">Lämpötila</div>
-              <div class="env-val" style="color:var(--axis-y)">${s.temperature} <span class="env-unit">°C</span></div>
-            </div>
-            <div class="env-box">
-              <div class="env-lbl">Paristo</div>
-              <div class="env-val" style="color:var(--axis-z)">${s.voltage} <span class="env-unit">V</span></div>
-            </div>
-            <div class="env-box">
-              <div class="env-lbl">Kosteus</div>
-              <div class="env-val">${s.humidity} <span class="env-unit">%</span></div>
-            </div>
-            <div class="env-box">
-              <div class="env-lbl">Ilmanpaine</div>
-              <div class="env-val">${s.pressure} <span class="env-unit">hPa</span></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 2. TÄRINÄTASOT (RMS & P2P) -->
-        <div>
-          <div class="sec-header" style="margin-bottom:4px;">
-            <span>2. Tärinä (RMS & Peak-to-Peak)</span>
-            <span style="color:var(--axis-y)">Kokonaistaso: ${s.totalRms} mG</span>
-          </div>
-          <div class="axis-grid">
-            <div class="axis-box">
-              <div class="axis-tag x">X-AKSELI</div>
-              <div class="rms-val" style="color:var(--axis-x)">${s.rmsX} <span style="font-size:0.65rem; color:var(--dim)">mG</span></div>
-              <div class="p2p-val">P2P: ${s.p2pX} mG</div>
-            </div>
-            <div class="axis-box">
-              <div class="axis-tag y">Y-AKSELI</div>
-              <div class="rms-val" style="color:var(--axis-y)">${s.rmsY} <span style="font-size:0.65rem; color:var(--dim)">mG</span></div>
-              <div class="p2p-val">P2P: ${s.p2pY} mG</div>
-            </div>
-            <div class="axis-box">
-              <div class="axis-tag z">Z-AKSELI</div>
-              <div class="rms-val" style="color:var(--axis-z)">${s.rmsZ} <span style="font-size:0.65rem; color:var(--dim)">mG</span></div>
-              <div class="p2p-val">P2P: ${s.p2pZ} mG</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3. FFT TAAJUUSSPEKTRIT -->
-        <div>
-          <div class="sec-header" style="margin-bottom:4px;">
-            <span>3. 3D FFT Spektrit (16 Kaistaa)</span>
-            <span>0 .. ${s.fftFreq} Hz</span>
-          </div>
-          
-          <div class="fft-row">
-            <div class="fft-meta"><span style="color:var(--axis-x)">X-Akseli</span></div>
-            <div class="fft-bars">
-              ${s.fftX.map(b => `<div class="fft-bar" style="background:var(--axis-x); height:${Math.min(100, Math.max(4, (b/255)*100))}%;"></div>`).join('')}
-            </div>
-          </div>
-          <div class="fft-row">
-            <div class="fft-meta"><span style="color:var(--axis-y)">Y-Akseli</span></div>
-            <div class="fft-bars">
-              ${s.fftY.map(b => `<div class="fft-bar" style="background:var(--axis-y); height:${Math.min(100, Math.max(4, (b/255)*100))}%;"></div>`).join('')}
-            </div>
-          </div>
-          <div class="fft-row">
-            <div class="fft-meta"><span style="color:var(--axis-z)">Z-Akseli</span></div>
-            <div class="fft-bars">
-              ${s.fftZ.map(b => `<div class="fft-bar" style="background:var(--axis-z); height:${Math.min(100, Math.max(4, (b/255)*100))}%;"></div>`).join('')}
-            </div>
-          </div>
-        </div>
-
-        <div class="card-actions">
-          <button class="btn-card-copy" onclick="copySensorSummary('${s.id}')">Kopioi tämän anturin koonti</button>
-        </div>
-      `;
-    }
-
-    // Yksittäisen anturin koontitekstin kopiointi
-    window.copySensorSummary = function(id) {
-      const s = sensors.get(id);
-      if (!s) return;
-      const text = 
-`--- ANTURIN KOONTI: ${s.mac} ---
-Malli: ${s.name} | RSSI: ${s.rssi} dBm | Kierros: #${s.seq}
-1. YMPÄRISTÖ & PARISTO:
-   Lämpötila: ${s.temperature} °C
-   Paristo:   ${s.voltage} V
-   Kosteus:   ${s.humidity} %
-   Ilmanpaine:${s.pressure} hPa
-
-2. TÄRINÄTASOT:
-   Kokonais-RMS: ${s.totalRms} mG
-   RMS X: ${s.rmsX} mG | P2P X: ${s.p2pX} mG
-   RMS Y: ${s.rmsY} mG | P2P Y: ${s.p2pY} mG
-   RMS Z: ${s.rmsZ} mG | P2P Z: ${s.p2pZ} mG
-
-3. FFT TAAJUUSKAISTAT (0..${s.fftFreq} Hz):
-   X: [${s.fftX.join(', ')}]
-   Y: [${s.fftY.join(', ')}]
-   Z: [${s.fftZ.join(', ')}]
------------------------------------------`;
-      navigator.clipboard.writeText(text).then(() => alert(`Koonti kopioitu: ${s.mac}!`));
+    // =========================================================================
+    // 1. SUPABASE ASETUKSET -> LIITÄ OMAT TIETOSI TÄHÄN!
+    // =========================================================================
+    const SUPABASE_CONFIG = {
+      url: "https://qxcwahoggbdbbrklnrrf.supabase.co",
+      anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF4Y3dhaG9nZ2JkYmJya2xucnJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyMjc4MjUsImV4cCI6MjExMDgwMzgyNX0.ONqn5SLIf2j-7mDXoGPVinVFviiUdL62CmzoEh8K5Oc",
+      tableName: "sensor_readings",
+      saveIntervalMs: 60000 // 60000 ms = 1 minuutti
     };
 
-    // Kaikkien antureiden koontitekstin kopiointi
-    document.getElementById('copyAllBtn').addEventListener('click', () => {
-      if (sensors.size === 0) {
-        alert("Ei vielä vastaanotettuja antureita!");
+    let supabaseClient = null;
+    let dbCount = 0;
+
+    function initSupabase() {
+      if (SUPABASE_CONFIG.url.includes("SINUN-PROJEKTISI")) {
+        document.getElementById('dbPill').textContent = "DB: EI ASETETTU";
+        document.getElementById('dbPill').className = "pill err";
         return;
       }
-      let allText = `=== FACTORYPULSE KOONTIRAPORTTI (${new Date().toLocaleString()}) ===\n\n`;
-      sensors.forEach(s => {
-        allText += 
-`[${s.mac}] (${s.name}, RSSI: ${s.rssi} dBm, Seq: #${s.seq})
-- Lämpötila: ${s.temperature} °C | Paristo: ${s.voltage} V | Kosteus: ${s.humidity} %
-- Tärinä (RMS): X=${s.rmsX} mG, Y=${s.rmsY} mG, Z=${s.rmsZ} mG (Kokonais: ${s.totalRms} mG)
-- Tärinä (P2P): X=${s.p2pX} mG, Y=${s.p2pY} mG, Z=${s.p2pZ} mG
-- FFT X: [${s.fftX.join(',')}]
-- FFT Y: [${s.fftY.join(',')}]
-- FFT Z: [${s.fftZ.join(',')}]
-\n`;
-      });
-      navigator.clipboard.writeText(allText).then(() => alert("Kaikkien antureiden koonti kopioitu leikepöydälle!"));
-    });
+      try {
+        supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        document.getElementById('dbPill').textContent = "DB: VALMIS (1m)";
+        document.getElementById('dbPill').className = "pill online";
+      } catch (e) {
+        console.error("Supabase alustusvirhe:", e);
+        document.getElementById('dbPill').textContent = "DB: VIRHE";
+        document.getElementById('dbPill').className = "pill err";
+      }
+    }
 
-    // Päivitetään "Xs sitten" -laskurit joka sekunti
-    setInterval(() => {
-      sensors.forEach(s => renderSensorCard(s));
-    }, 1000);
+    // Luo tyhjän keskiarvopuskurin anturille minuutin jaksoa varten
+    function createEmptyBuffer() {
+      return {
+        rssiSum: 0, rssiCount: 0,
+        tempSum: 0, tempCount: 0,
+        voltSum: 0, voltCount: 0,
+        humSum: 0, humCount: 0,
+        pressSum: 0, pressCount: 0,
+        rmsXSum: 0, rmsYSum: 0, rmsZSum: 0, vibCount: 0,
+        p2pXMax: 0, p2pYMax: 0, p2pZMax: 0,
+        fftXSum: Array(16).fill(0), fftXCount: 0,
+        fftYSum: Array(16).fill(0), fftYCount: 0,
+        fftZSum: Array(16).fill(0), fftZCount: 0
+      };
+    }
 
-    document.getElementById('scanBtn').addEventListener('click', toggleScan);
-    window.addEventListener('load', initMqtt);
-  </script>
-</body>
-</html>
+    // Laskee keskiarvot puskurista, lähettää Supabaseen ja nollaa puskurin
+    async function flushSensorMinuteToSupabase(s) {
+      if (!supabaseClient) return;
+      const b = s.buf;
+
+      // Jos minuutin aikana ei ole tullut yhtään pakettia tältä anturilta, ei lähetetä tyhjää riviä
+      if (b.rssiCount === 0) return;
+
+      const avg = (sum, count, decimals = 2) => 
+        count > 0 ? Number((sum / count).toFixed(decimals)) : null;
+
+      const avgInt = (sum, count) => 
+        count > 0 ? Math.round(sum / count) : null;
+
+      const avgFft = (sumArr, count) => 
+        count > 0 ? sumArr.map(v => Math.round(v / count)) : s.fftX;
+
+      const rmsX = avgInt(b.rmsXSum, b.vibCount) ?? 0;
+      const rmsY = avgInt(b.rmsYSum, b.vibCount) ?? 0;
+      const rmsZ = avgInt(b.rmsZSum, b.vibCount) ?? 0;
+      const totalRms = b.vibCount > 0 ? Math.round(Math.hypot(rmsX, rmsY, rmsZ)) : 0;
+
+      const payload = {
+        mac: s.mac,
