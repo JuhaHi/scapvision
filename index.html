@@ -41,6 +41,7 @@
     .stat-lbl { font-size: 0.55rem; color: var(--dim); text-transform: uppercase; }
     .stat-val { font-family: var(--mono); font-size: 0.85rem; font-weight: 700; }
     
+    /* Anturin koontikortti */
     .sensor-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
     .card-top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #1c2736; padding-bottom: 8px; }
     .mac-title { font-family: var(--mono); font-weight: 800; font-size: 1.05rem; color: var(--axis-z); }
@@ -48,12 +49,14 @@
     
     .sec-header { font-size: 0.65rem; font-family: var(--mono); text-transform: uppercase; color: var(--axis-z); font-weight: 700; display: flex; justify-content: space-between; }
     
+    /* Ympäristöosio */
     .env-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
     .env-box { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; text-align: center; }
     .env-lbl { font-size: 0.55rem; color: var(--dim); text-transform: uppercase; margin-bottom: 2px; }
     .env-val { font-family: var(--mono); font-size: 0.95rem; font-weight: 800; }
     .env-unit { font-size: 0.65rem; color: var(--dim); font-weight: normal; }
 
+    /* Tärinäosio */
     .axis-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
     .axis-box { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
     .axis-tag { font-size: 0.65rem; font-weight: 800; font-family: var(--mono); margin-bottom: 4px; }
@@ -63,6 +66,7 @@
     .rms-val { font-family: var(--mono); font-size: 1.1rem; font-weight: 800; }
     .p2p-val { font-size: 0.65rem; color: var(--dim); font-family: var(--mono); margin-top: 2px; }
     
+    /* FFT Spektri */
     .fft-row { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
     .fft-meta { display: flex; justify-content: space-between; font-size: 0.6rem; font-family: var(--mono); }
     .fft-bars { display: flex; gap: 2px; align-items: flex-end; height: 26px; padding: 2px; background: #080c12; border-radius: 4px; border: 1px solid var(--border); }
@@ -101,6 +105,7 @@
     let mqttClient = null;
     let rxCount = 0, txCount = 0;
     
+    // Anturitilan koonti (keyed by Device ID tai MAC)
     const sensors = new Map();
 
     const MQTT_CONFIG = { host: "broker.hivemq.com", port: 8884, path: "/mqtt", topic: "factorypulse/sensors" };
@@ -138,6 +143,7 @@
     }
 
     function handleAd(event) {
+      // Suodatetaan: Vain Ruuvi/XIAO-anturit (Company ID 0x0499)
       if (!event.manufacturerData || !event.manufacturerData.has(0x0499)) return;
 
       const dataView = event.manufacturerData.get(0x0499);
@@ -148,6 +154,7 @@
       const deviceId = event.device.id;
       const now = Date.now();
 
+      // Haetaan olemassa oleva anturitieto tai luodaan uusi koontiolio
       let s = sensors.get(deviceId) || {
         id: deviceId,
         mac: extractMacFromName(event.device.name) || `DEV-${deviceId.substring(0,8)}`,
@@ -155,12 +162,15 @@
         rssi: event.rssi || -100,
         seq: 0,
         lastSeen: now,
+        // Ympäristö & Paristo
         temperature: "--",
         voltage: "--",
         humidity: "--",
         pressure: "--",
+        // Tärinä (RMS ja P2P)
         rmsX: 0, rmsY: 0, rmsZ: 0, totalRms: 0,
         p2pX: 0, p2pY: 0, p2pZ: 0,
+        // FFT 16-kanavaiset spektrit
         fftX: Array(16).fill(0),
         fftY: Array(16).fill(0),
         fftZ: Array(16).fill(0),
@@ -173,6 +183,8 @@
       s.packetsCount++;
 
       const fmt = dataView.getUint8(0);
+
+      // --- KOONTI PAKETTITYYPIN MUKAAN ---
 
       // 1. FORMAT 0x05: Ympäristö, Paristo, MAC ja Sekvenssinumero
       if (fmt === 0x05 && dataView.byteLength >= 15) {
@@ -221,6 +233,7 @@
       sensors.set(deviceId, s);
       document.getElementById('statDevs').textContent = sensors.size;
 
+      // Lähetetään koontitieto MQTT-brokerille
       if (mqttClient && mqttClient.isConnected()) {
         const msg = new Paho.MQTT.Message(JSON.stringify(s));
         msg.destinationName = `${MQTT_CONFIG.topic}/${s.mac.replace(/:/g, '')}`;
@@ -261,6 +274,7 @@
           <span class="pill online">${secAgo}s sitten</span>
         </div>
 
+        <!-- 1. YMPÄRISTÖ JA TILA -->
         <div>
           <div class="sec-header" style="margin-bottom:4px;">1. Lämpötila & Ympäristö</div>
           <div class="env-grid">
@@ -283,6 +297,7 @@
           </div>
         </div>
 
+        <!-- 2. TÄRINÄTASOT (RMS & P2P) -->
         <div>
           <div class="sec-header" style="margin-bottom:4px;">
             <span>2. Tärinä (RMS & Peak-to-Peak)</span>
@@ -307,6 +322,7 @@
           </div>
         </div>
 
+        <!-- 3. FFT TAAJUUSSPEKTRIT -->
         <div>
           <div class="sec-header" style="margin-bottom:4px;">
             <span>3. 3D FFT Spektrit (16 Kaistaa)</span>
@@ -322,4 +338,78 @@
           <div class="fft-row">
             <div class="fft-meta"><span style="color:var(--axis-y)">Y-Akseli</span></div>
             <div class="fft-bars">
-              ${s.fftY.map(b => `<div class="fft-bar" style="background
+              ${s.fftY.map(b => `<div class="fft-bar" style="background:var(--axis-y); height:${Math.min(100, Math.max(4, (b/255)*100))}%;"></div>`).join('')}
+            </div>
+          </div>
+          <div class="fft-row">
+            <div class="fft-meta"><span style="color:var(--axis-z)">Z-Akseli</span></div>
+            <div class="fft-bars">
+              ${s.fftZ.map(b => `<div class="fft-bar" style="background:var(--axis-z); height:${Math.min(100, Math.max(4, (b/255)*100))}%;"></div>`).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="card-actions">
+          <button class="btn-card-copy" onclick="copySensorSummary('${s.id}')">Kopioi tämän anturin koonti</button>
+        </div>
+      `;
+    }
+
+    // Yksittäisen anturin koontitekstin kopiointi
+    window.copySensorSummary = function(id) {
+      const s = sensors.get(id);
+      if (!s) return;
+      const text = 
+`--- ANTURIN KOONTI: ${s.mac} ---
+Malli: ${s.name} | RSSI: ${s.rssi} dBm | Kierros: #${s.seq}
+1. YMPÄRISTÖ & PARISTO:
+   Lämpötila: ${s.temperature} °C
+   Paristo:   ${s.voltage} V
+   Kosteus:   ${s.humidity} %
+   Ilmanpaine:${s.pressure} hPa
+
+2. TÄRINÄTASOT:
+   Kokonais-RMS: ${s.totalRms} mG
+   RMS X: ${s.rmsX} mG | P2P X: ${s.p2pX} mG
+   RMS Y: ${s.rmsY} mG | P2P Y: ${s.p2pY} mG
+   RMS Z: ${s.rmsZ} mG | P2P Z: ${s.p2pZ} mG
+
+3. FFT TAAJUUSKAISTAT (0..${s.fftFreq} Hz):
+   X: [${s.fftX.join(', ')}]
+   Y: [${s.fftY.join(', ')}]
+   Z: [${s.fftZ.join(', ')}]
+-----------------------------------------`;
+      navigator.clipboard.writeText(text).then(() => alert(`Koonti kopioitu: ${s.mac}!`));
+    };
+
+    // Kaikkien antureiden koontitekstin kopiointi
+    document.getElementById('copyAllBtn').addEventListener('click', () => {
+      if (sensors.size === 0) {
+        alert("Ei vielä vastaanotettuja antureita!");
+        return;
+      }
+      let allText = `=== FACTORYPULSE KOONTIRAPORTTI (${new Date().toLocaleString()}) ===\n\n`;
+      sensors.forEach(s => {
+        allText += 
+`[${s.mac}] (${s.name}, RSSI: ${s.rssi} dBm, Seq: #${s.seq})
+- Lämpötila: ${s.temperature} °C | Paristo: ${s.voltage} V | Kosteus: ${s.humidity} %
+- Tärinä (RMS): X=${s.rmsX} mG, Y=${s.rmsY} mG, Z=${s.rmsZ} mG (Kokonais: ${s.totalRms} mG)
+- Tärinä (P2P): X=${s.p2pX} mG, Y=${s.p2pY} mG, Z=${s.p2pZ} mG
+- FFT X: [${s.fftX.join(',')}]
+- FFT Y: [${s.fftY.join(',')}]
+- FFT Z: [${s.fftZ.join(',')}]
+\n`;
+      });
+      navigator.clipboard.writeText(allText).then(() => alert("Kaikkien antureiden koonti kopioitu leikepöydälle!"));
+    });
+
+    // Päivitetään "Xs sitten" -laskurit joka sekunti
+    setInterval(() => {
+      sensors.forEach(s => renderSensorCard(s));
+    }, 1000);
+
+    document.getElementById('scanBtn').addEventListener('click', toggleScan);
+    window.addEventListener('load', initMqtt);
+  </script>
+</body>
+</html>
